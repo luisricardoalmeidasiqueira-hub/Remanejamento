@@ -717,9 +717,9 @@ a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#1
 </div>
 </div>
 <script>
-const APP_VERSAO='2.29';
+const APP_VERSAO='2.30';
 const APP_VERSAO_DATA='14/12/2026';
-const PWA_BUILD='v'+APP_VERSAO+'-20261214d';
+const PWA_BUILD='v'+APP_VERSAO+'-20261214e';
 if('serviceWorker' in navigator){
 window.addEventListener('load',()=>{
 navigator.serviceWorker.register('./service-worker.js?v='+PWA_BUILD,{scope:'./'})
@@ -2280,14 +2280,50 @@ if(filtroPessoa==='__sem_nome__' && !semNome)filtroPessoa='';
 const btn=(chave,rotulo,pend)=>`<button type="button" data-pessoa="${escapeHtml(chave)}" class="${filtroPessoa===chave?'ativa':''}">${rotulo}${pend?'<span class="pendente-dot" title="Tem medidor pendente"></span>':''}</button>`;
 menu.innerHTML=btn('','👥 Todos',false)+
 (lista.length?lista.map(p=>btn(p.chave,'👤 '+escapeHtml(p.nome),p.pend)).join(''):'<div class="filtro-pessoa-vazio">Ninguém lançou ainda.</div>')+
-(semNome?btn('__sem_nome__','❔ Sem nome',semNome.pend):'');
+(semNome?btn('__sem_nome__','❔ Sem nome',semNome.pend):'')+
+'<button type="button" data-corrigir="1">✏️ Corrigir nome…</button>';
 menu.querySelectorAll('[data-pessoa]').forEach(b=>b.addEventListener('click',()=>{
 filtroPessoa=b.dataset.pessoa;
 fecharFiltroPessoa();
 renderEntries();
 }));
+menu.querySelector('[data-corrigir]').addEventListener('click',()=>{ fecharFiltroPessoa(); abrirCorrigirNome(); });
 const atual=filtroPessoa==='__sem_nome__'?'Sem nome':(lista.find(p=>p.chave===filtroPessoa)?.nome||'Todos');
 $('filtroPessoaNome').textContent=atual;
+}
+function abrirCorrigirNome(){
+const {lista}=pessoasLancamentos();
+const m=document.createElement('div'); m.className='resp-modal open';
+m.innerHTML=`<div class="resp-card"><h2>✏️ Corrigir nome</h2>
+<label>Nome que está errado</label>
+<select id="cnAntigo">${lista.map(p=>`<option value="${escapeHtml(p.chave)}">${escapeHtml(p.nome)}</option>`).join('')}</select>
+<label style="margin-top:12px">Nome certo</label>
+<input type="text" id="cnNovo" placeholder="Ex: Gustavo Duarte" autocomplete="off">
+<div id="cnMsg" class="resp-sub" style="margin-top:10px"></div>
+<div class="resp-actions"><button type="button" class="danger" id="cnOk">Trocar em todos</button><button type="button" id="cnNao">Cancelar</button></div></div>`;
+document.body.appendChild(m);
+const msg=(t,c)=>{ const el=m.querySelector('#cnMsg'); el.textContent=t; el.style.color=c||''; };
+const fechar=()=>m.remove();
+m.querySelector('#cnNao').addEventListener('click',fechar);
+m.addEventListener('click',e=>{ if(e.target===m)fechar(); });
+m.querySelector('#cnOk').addEventListener('click',async ()=>{
+const chave=m.querySelector('#cnAntigo').value;
+const novo=m.querySelector('#cnNovo').value.trim().replace(/\s+/g,' ');
+if(!chave){ msg('Não tem nome para corrigir.','var(--red)'); return; }
+if(novo.length<3){ msg('Digite o nome certo.','var(--red)'); return; }
+const p=palavraImpropria(novo);
+if(p){ msg(`Não aceito "${p}" no nome.`,'var(--red)'); return; }
+const alvo=entries.filter(e=>normNome(e.solicitadoPor)===chave);
+const antigoTxt=alvo[0]?String(alvo[0].solicitadoPor).trim():'';
+msg(`Trocando em ${alvo.length} lançamento(s)...`);
+alvo.forEach(e=>{ e.solicitadoPor=novo; });
+for(const e of alvo){ await salvarCloud(e); }
+salvarLocal();
+try{ if(normNome(localStorage.getItem(CHAVE_MEU_NOME))===chave)localStorage.setItem(CHAVE_MEU_NOME,novo); }catch(e){}
+if(filtroPessoa===chave)filtroPessoa=normNome(novo);
+renderFiltroPessoa(); renderEntries();
+msg(`✅ "${antigoTxt}" virou "${novo}" em ${alvo.length} lançamento(s).`,'var(--green,#1f8a3b)');
+});
 }
 function fecharFiltroPessoa(){
 $('filtroPessoaMenu').classList.remove('open');
@@ -2757,11 +2793,7 @@ return;
 }
 {
 const pn=palavraImpropria(solicitadoPor);
-if(pn){
-const nn=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
-const conhecido=solicitadoPor.trim().split(/\s+/).length>=3 && entries.some(e=>nn(e.solicitadoPor)===nn(solicitadoPor));
-if(!conhecido){ avisoCampo(`Não aceito "${pn}" no nome do solicitante. Digite o nome certo da pessoa.`,'solicitadoPor'); return; }
-}
+if(pn){ avisoCampo(`Não aceito "${pn}" no nome do solicitante. Digite o nome certo da pessoa.`,'solicitadoPor'); return; }
 }
 {
 const campos=[['medidorList','Medidor',medidores.join(' ')],['vizinha','Vizinha',vizinha],['livro','Livro',livro],['rua','Rua',rua],['obs','Observação',obs]];
