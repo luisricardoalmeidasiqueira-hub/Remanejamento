@@ -516,6 +516,7 @@ a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#1
 <div class="select-wrap">
 <select id="etapaSelect" aria-label="Etapa"></select>
 </div>
+<button type="button" class="foto-btn" id="calBtn" style="height:auto;padding:8px 10px;margin-top:8px">📅 Calendário de leitura</button>
 <input type="hidden" id="rotaDestino" value="">
 <label for="solicitadoPor" style="margin-top:14px">Solicitado por <span class="required">*</span></label>
 <input type="text" id="solicitadoPor" placeholder="Nome de quem está pedindo" autocomplete="off" autocapitalize="words">
@@ -716,9 +717,9 @@ a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#1
 </div>
 </div>
 <script>
-const APP_VERSAO='2.25';
-const APP_VERSAO_DATA='06/12/2026';
-const PWA_BUILD='v'+APP_VERSAO+'-20261206';
+const APP_VERSAO='2.29';
+const APP_VERSAO_DATA='14/12/2026';
+const PWA_BUILD='v'+APP_VERSAO+'-20261214d';
 if('serviceWorker' in navigator){
 window.addEventListener('load',()=>{
 navigator.serviceWorker.register('./service-worker.js?v='+PWA_BUILD,{scope:'./'})
@@ -1629,8 +1630,136 @@ renderMedidorRows();
 renderMedidorRows();
 $('dataRegistro').value=todayStr();
 $('dataRegistro').addEventListener('change',e=>{ dataRegistro=e.target.value||todayStr(); });
-$('etapaSelect').innerHTML='<option value="">Escolha a etapa</option>'+
-Array.from({length:18},(_,i)=>i+1).map(n=>`<option value="${n}">Etapa ${n}</option>`).join('');
+/* ===== CALENDÁRIO DE LEITURA (2.26) — para cada mês novo, acrescente uma linha aqui (18 datas, da etapa 1 à 18) ===== */
+const CALENDARIO_LEITURA={
+'2026-12':['2026-12-03','2026-12-04','2026-12-07','2026-12-08','2026-12-09','2026-12-10','2026-12-11','2026-12-14','2026-12-15','2026-12-16','2026-12-17','2026-12-18','2026-12-19','2026-12-21','2026-12-22','2026-12-23','2026-12-24','2026-12-28']
+};
+function dataLeituraEtapa(n,ref){
+const d=ref||new Date();
+const ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+const v=(CALENDARIO_LEITURA[ym]||[])[Number(n)-1];
+return v?v.slice(8,10)+'/'+v.slice(5,7):'';
+}
+try{ Object.assign(CALENDARIO_LEITURA, JSON.parse(localStorage.getItem('calendarioLeituraSalvo')||'{}')); }catch(e){}
+function montarOpcoesEtapa(){
+const sel=$('etapaSelect'); const v=sel.value;
+sel.innerHTML='<option value="">Escolha a etapa</option>'+
+Array.from({length:18},(_,i)=>i+1).map(n=>{const dl=dataLeituraEtapa(n);return `<option value="${n}">Etapa ${n}${dl?' — leitura '+dl:''}</option>`;}).join('');
+sel.value=v;
+}
+montarOpcoesEtapa();
+
+/* ===== LER CALENDÁRIO POR FOTO COM IA DO GOOGLE (2.27) =====
+   A chave NÃO fica no código (o repositório é público): fica só neste aparelho, digitada na tela do calendário. */
+const NITIDEZ_MINIMA=45;
+function nitidezImagem(img){
+const W=800, H=Math.max(3,Math.round(img.naturalHeight*W/img.naturalWidth));
+const c=document.createElement('canvas'); c.width=W; c.height=H;
+const x=c.getContext('2d',{willReadFrequently:true}); x.drawImage(img,0,0,W,H);
+const d=x.getImageData(0,0,W,H).data; const g=new Float32Array(W*H);
+for(let i=0;i<W*H;i++)g[i]=0.299*d[i*4]+0.587*d[i*4+1]+0.114*d[i*4+2];
+let s=0,s2=0,n=0;
+for(let y=1;y<H-1;y++)for(let xx=1;xx<W-1;xx++){
+const l=-4*g[y*W+xx]+g[(y-1)*W+xx]+g[(y+1)*W+xx]+g[y*W+xx-1]+g[y*W+xx+1];
+s+=l; s2+=l*l; n++;
+}
+return s2/n-(s/n)*(s/n);
+}
+function imagemParaBase64(img){
+const m=1600, r=Math.min(1,m/Math.max(img.naturalWidth,img.naturalHeight));
+const c=document.createElement('canvas'); c.width=Math.round(img.naturalWidth*r); c.height=Math.round(img.naturalHeight*r);
+c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+return c.toDataURL('image/jpeg',0.85).split(',')[1];
+}
+function validarCalendario(meses){
+if(!meses||typeof meses!=='object')throw new Error('A IA não devolveu o calendário.');
+const chaves=Object.keys(meses); if(!chaves.length)throw new Error('Não achei nenhum mês na foto.');
+chaves.forEach(k=>{
+const a=meses[k];
+if(!/^\d{4}-\d{2}$/.test(k))throw new Error('Mês inválido: '+k);
+if(!Array.isArray(a)||a.length!==18)throw new Error(`Mês ${k}: vieram ${Array.isArray(a)?a.length:0} datas em vez de 18. Tire outra foto pegando a tabela inteira.`);
+a.forEach((dt,i)=>{
+if(!/^\d{4}-\d{2}-\d{2}$/.test(dt)||isNaN(new Date(dt+'T12:00:00')))throw new Error(`Mês ${k}: data inválida na etapa ${i+1}.`);
+if(dt.slice(0,7)!==k)throw new Error(`Mês ${k}: a etapa ${i+1} ficou com data de outro mês (${dt.slice(8,10)}/${dt.slice(5,7)}). Tire outra foto.`);
+if(i>0&&dt<a[i-1])throw new Error(`Mês ${k}: datas fora de ordem na etapa ${i+1}. Tire outra foto.`);
+});
+});
+}
+async function lerCalendarioComGoogle(b64){
+const key=localStorage.getItem('geminiKeyCalendario');
+if(!key)throw new Error('Cole e salve a chave do Google antes.');
+const prompt='Esta foto mostra uma tabela de calendário de leitura de medidores (pode estar girada ou de lado). A coluna "Lotes" tem 01 a 18 e há uma ou mais colunas de mês (ex.: Dez) com a data de cada lote no formato dd/mm/aa. Responda SOMENTE JSON no formato {"meses":{"AAAA-MM":["AAAA-MM-DD", ... 18 datas, do lote 01 ao 18]}}. Use ano com 4 dígitos (26 = 2026). Se estiver ilegível ou faltarem datas, responda {"erro":"motivo curto"}. Não invente datas.';
+let ultimo='';
+for(const modelo of ['gemini-flash-latest','gemini-2.5-flash']){
+const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`,{
+method:'POST',
+headers:{'Content-Type':'application/json','x-goog-api-key':key},
+body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'image/jpeg',data:b64}}]}],generationConfig:{responseMimeType:'application/json',temperature:0}})
+});
+if(r.status===404){ ultimo='modelo não encontrado'; continue; }
+if(!r.ok){
+let msg=''; try{ msg=(await r.json()).error?.message||''; }catch(e){}
+throw new Error(`O Google respondeu ${r.status}. ${r.status===400||r.status===403?'Confira se a chave está certa. ':''}${msg}`.trim());
+}
+const j=await r.json();
+const txt=j.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'';
+let o; try{ o=JSON.parse(txt.replace(/```json|```/g,'').trim()); }catch(e){ throw new Error('Não entendi a resposta da IA. Tente outra foto.'); }
+if(o.erro)throw new Error('A IA não conseguiu ler: '+o.erro);
+return o.meses;
+}
+throw new Error('Nenhum modelo do Google respondeu ('+ultimo+').');
+}
+function abrirCalendarioLeitura(){
+const m=document.createElement('div'); m.className='resp-modal open';
+const salvos=Object.keys(CALENDARIO_LEITURA).sort().map(k=>k.slice(5)+'/'+k.slice(0,4)).join(' · ')||'nenhum';
+m.innerHTML=`<div class="resp-card" style="max-height:88vh;overflow:auto"><h2>📅 Calendário de leitura</h2>
+<div class="resp-sub">Meses cadastrados: <b>${escapeHtml(salvos)}</b></div>
+<label style="margin-top:12px">Chave do Google (fica só neste aparelho)</label>
+<input type="password" id="calKey" placeholder="Cole a chave aqui" autocomplete="off" value="${localStorage.getItem('geminiKeyCalendario')?'••••••••':''}">
+<div style="margin-top:8px"><button type="button" class="foto-btn" id="calSalvaKey" style="height:auto;padding:8px 10px">🔑 Salvar chave</button></div>
+<div style="margin-top:14px"><button type="button" class="foto-btn" id="calFoto" style="height:auto;padding:10px 12px">📷 Ler calendário por foto</button></div>
+<input type="file" id="calArq" accept="image/*" style="display:none">
+<div id="calMsg" class="resp-sub" style="margin-top:12px"></div>
+<div class="resp-actions"><button type="button" data-r="fechar">Fechar</button></div></div>`;
+document.body.appendChild(m);
+const msg=(t,cor)=>{ const el=m.querySelector('#calMsg'); el.innerHTML=t; el.style.color=cor||''; };
+const fechar=()=>m.remove();
+m.querySelector('[data-r="fechar"]').addEventListener('click',fechar);
+m.addEventListener('click',e=>{ if(e.target===m)fechar(); });
+m.querySelector('#calSalvaKey').addEventListener('click',()=>{
+const v=m.querySelector('#calKey').value.trim();
+if(!v||/^•+$/.test(v)){ msg('Cole a chave no campo acima.','var(--red)'); return; }
+localStorage.setItem('geminiKeyCalendario',v); m.querySelector('#calKey').value='••••••••'; msg('✅ Chave salva neste aparelho.','var(--green,#1f8a3b)');
+});
+m.querySelector('#calFoto').addEventListener('click',()=>{
+if(!localStorage.getItem('geminiKeyCalendario')){ msg('Salve a chave do Google primeiro.','var(--red)'); return; }
+m.querySelector('#calArq').click();
+});
+m.querySelector('#calArq').addEventListener('change',async ev=>{
+const f=ev.target.files&&ev.target.files[0]; ev.target.value=''; if(!f)return;
+msg('Verificando a foto...');
+try{
+const url=URL.createObjectURL(f);
+const img=await new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=()=>no(new Error('Não consegui abrir essa foto.')); i.src=url; });
+const nit=nitidezImagem(img);
+if(nit<NITIDEZ_MINIMA){ URL.revokeObjectURL(url); msg(`📵 Foto borrada (nitidez ${Math.round(nit)}, mínimo ${NITIDEZ_MINIMA}). Segure firme, deixe a tabela inteira na foto e tire de novo.`,'var(--red)'); return; }
+msg('Foto nítida. Lendo com a IA do Google...');
+const b64=imagemParaBase64(img); URL.revokeObjectURL(url);
+const meses=await lerCalendarioComGoogle(b64);
+validarCalendario(meses);
+const lista=Object.keys(meses).sort().map(k=>`<div style="margin-top:8px"><b>${k.slice(5)}/${k.slice(0,4)}</b><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px 8px;font-size:13px">${meses[k].map((d,i)=>`<span>Etapa ${i+1}: ${d.slice(8,10)}/${d.slice(5,7)}</span>`).join('')}</div></div>`).join('');
+msg(`Confira se está certo:${lista}<div style="margin-top:10px"><button type="button" class="foto-btn" id="calOk" style="height:auto;padding:8px 10px">💾 Salvar calendário</button></div>`);
+m.querySelector('#calOk').addEventListener('click',()=>{
+let sv={}; try{ sv=JSON.parse(localStorage.getItem('calendarioLeituraSalvo')||'{}'); }catch(e){}
+Object.assign(sv,meses); localStorage.setItem('calendarioLeituraSalvo',JSON.stringify(sv));
+Object.assign(CALENDARIO_LEITURA,meses);
+montarOpcoesEtapa(); renderEntries();
+msg('✅ Calendário salvo.','var(--green,#1f8a3b)');
+});
+}catch(err){ msg('⚠️ '+escapeHtml(err.message||String(err)),'var(--red)'); }
+});
+}
+$('calBtn').addEventListener('click',abrirCalendarioLeitura);
 function definirEtapa(valor){
 const v=String(valor||'');
 $('etapaSelect').value=v;
@@ -2222,7 +2351,7 @@ const qtdMedidores=lista.reduce((total,e)=>total+(e.medidores||[]).length,0);
 const incluirImpressao=etapaEfetiva==='' || (etapaEfetiva==='__sem_etapa__'?key==='__sem_etapa__':etapaValorNormalizado(key)===String(etapaEfetiva));
 return `
 <section class="stage-group${incluirImpressao?' print-include':''}${etapaAberta(key)?' aberta':''}" data-stage-key="${escapeHtml(key)}">
-<button type="button" class="stage-title" data-stage-toggle="${escapeHtml(key)}" aria-expanded="${etapaAberta(key)}"><span class="stage-nome">${escapeHtml(etapaLabel(key))}</span><span class="stage-count">${lista.length} lanç. · ${qtdMedidores} med.</span>${lista.some(e=>(e.medidores||[]).some(m=>m.status==='pendente'))?'<span class="stage-pend" title="Tem medidor pendente"></span>':''}<span class="stage-seta">▾</span></button>
+<button type="button" class="stage-title" data-stage-toggle="${escapeHtml(key)}" aria-expanded="${etapaAberta(key)}"><span class="stage-nome">${escapeHtml(etapaLabel(key))}${(()=>{const dl=/^\d+$/.test(String(key))?dataLeituraEtapa(key):'';return dl?` · ${dl}`:'';})()}</span><span class="stage-count">${lista.length} lanç. · ${qtdMedidores} med.</span>${lista.some(e=>(e.medidores||[]).some(m=>m.status==='pendente'))?'<span class="stage-pend" title="Tem medidor pendente"></span>':''}<span class="stage-seta">▾</span></button>
 <div class="stage-body">
 ${lista.map(e=>`
 <div class="entry${e.id===editandoId?' editando':''}${lancamentosAbertos.has(e.id)?' aberto':''}${e.digitado?' digitado':''}${medidoresVisiveis(e)?' meds-abertos':''}">
@@ -2590,6 +2719,12 @@ coordAtual={lat:p.coords.latitude,lng:p.coords.longitude}; atualizarCoordUI();
 },err=>{ t.textContent='Não consegui pegar o GPS. Ative a localização e tente de novo.'; },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
 });
 $('localLimparBtn').addEventListener('click',()=>{ coordAtual=null; atualizarCoordUI(); });
+/* ===== BLOQUEIO DE TEXTO IMPRÓPRIO (2.28) — para incluir mais palavras, acrescente na lista abaixo ===== */
+const PALAVRAS_BLOQUEADAS=['lindo','linda','lindos','lindas','lindao','lindona','feio','feia','feios','feias','gostoso','gostosa','idiota','burro','burra','palhaco','otario','fdp','gordo','gorda','gordao','gordinho','gordinha','careca','baixinho','nojento','nojenta','chato','chata'];
+function palavraImpropria(txt){
+const t=' '+String(txt||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ')+' ';
+return PALAVRAS_BLOQUEADAS.find(p=>t.includes(' '+p+' '))||'';
+}
 let salvandoAgora=false;
 $('saveBtn').addEventListener('click',async ()=>{
 if(salvandoAgora)return;
@@ -2619,6 +2754,24 @@ const solicitadoPor=$('solicitadoPor').value.trim().replace(/\s+/g,' ');
 if(!solicitadoPor){
 avisoCampo('Preencha "Solicitado por" antes de salvar.','solicitadoPor');
 return;
+}
+{
+const pn=palavraImpropria(solicitadoPor);
+if(pn){
+const nn=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+const conhecido=solicitadoPor.trim().split(/\s+/).length>=3 && entries.some(e=>nn(e.solicitadoPor)===nn(solicitadoPor));
+if(!conhecido){ avisoCampo(`Não aceito "${pn}" no nome do solicitante. Digite o nome certo da pessoa.`,'solicitadoPor'); return; }
+}
+}
+{
+const campos=[['medidorList','Medidor',medidores.join(' ')],['vizinha','Vizinha',vizinha],['livro','Livro',livro],['rua','Rua',rua],['obs','Observação',obs]];
+for(const [id,nome,valor] of campos){
+const p=palavraImpropria(valor);
+if(p){ avisoCampo(`Não aceito "${p}" no campo ${nome}. Escreva só a informação do serviço.`,id); return; }
+}
+const semNumero=medidores.find(v=>!/\d/.test(v));
+if(semNumero){ avisoCampo(`O medidor "${semNumero}" não tem número. Digite o número do medidor ou a UC.`,'medidorList'); return; }
+if(livro && !/\d/.test(livro)){ avisoCampo('O livro precisa ter número (ex.: 008585).','livro'); return; }
 }
 const livroTodo=tipoRem==='livro-todo';
 const parteLivro=tipoRem==='parte-livro';
