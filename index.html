@@ -717,9 +717,9 @@ a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#1
 </div>
 </div>
 <script>
-const APP_VERSAO='2.30';
+const APP_VERSAO='2.31';
 const APP_VERSAO_DATA='14/12/2026';
-const PWA_BUILD='v'+APP_VERSAO+'-20261214e';
+const PWA_BUILD='v'+APP_VERSAO+'-20261214f';
 if('serviceWorker' in navigator){
 window.addEventListener('load',()=>{
 navigator.serviceWorker.register('./service-worker.js?v='+PWA_BUILD,{scope:'./'})
@@ -2359,7 +2359,7 @@ const obs=e.obs?`<div class="info-obs">📝 ${escapeHtml(e.obs)}</div>`:'';
 if(!linhas&&!obs)return '';
 return `<div class="entry-info">${linhas?`<div class="info-chips">${linhas}</div>`:''}${obs}</div>`;
 }
-function renderEntries(){
+function renderEntriesBase(){
 atualizarRespostasUI();
 renderFiltroPessoa();
 const filtradas=getFiltradas();
@@ -2622,6 +2622,53 @@ salvarLocal(); renderEntries(); return;
 setMedidorStatus(btn.dataset.id,btn.dataset.mid,action);
 });
 });
+}
+
+/* ===== AVISO AO SOLICITANTE + LIMPEZA DOS DIGITADOS (2.31) ===== */
+const DIAS_GUARDAR_DIGITADOS=7; // depois de digitado, o lançamento é apagado após esses dias (só o administrador apaga)
+const CHAVE_DIG_VISTOS='remanejamento-digitados-vistos';
+const CHAVE_LIMPEZA_INICIO='remanejamento-limpeza-inicio';
+function renderEntries(){
+renderEntriesBase();
+verificarAvisoDigitado();
+limparDigitadosAntigos();
+}
+function verificarAvisoDigitado(){
+let el=document.getElementById('avisoDigitado');
+const eu=normNome(meuNome());
+let vistos=[]; try{ vistos=JSON.parse(localStorage.getItem(CHAVE_DIG_VISTOS)||'[]'); }catch(e){}
+const novos=eu?entries.filter(e=>e.digitado&&e.digitadoEm&&normNome(e.solicitadoPor)===eu&&!vistos.includes(e.id)):[];
+if(!novos.length){ if(el)el.remove(); return; }
+if(!el){
+el=document.createElement('div'); el.id='avisoDigitado';
+el.style.cssText='position:sticky;top:0;z-index:50;margin:8px auto;max-width:640px;padding:12px 14px;border-radius:14px;background:#e6f6ea;color:#17602b;border:1px solid #9bd3ac;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between';
+document.body.prepend(el);
+}
+const etapas=[...new Set(novos.map(e=>e.rotaDestino?'Etapa '+e.rotaDestino:'Sem etapa'))].join(', ');
+el.innerHTML=`<span>✅ <b>${novos.length}</b> ${novos.length>1?'lançamentos seus foram digitados':'lançamento seu foi digitado'} (${escapeHtml(etapas)}).</span><button type="button" style="border:0;border-radius:999px;padding:8px 14px;background:#17602b;color:#fff;font-weight:600">Entendi</button>`;
+el.querySelector('button').onclick=()=>{
+const ids=new Set(entries.map(e=>e.id));
+const todos=[...new Set([...vistos,...novos.map(e=>e.id)])].filter(id=>ids.has(id));
+try{ localStorage.setItem(CHAVE_DIG_VISTOS,JSON.stringify(todos)); }catch(e){}
+el.remove();
+};
+}
+let limpandoDigitados=false;
+async function limparDigitadosAntigos(){
+if(limpandoDigitados||!isAdmin||!firebaseDB||!firebaseUser)return;
+let inicio=Number(localStorage.getItem(CHAVE_LIMPEZA_INICIO))||0;
+if(!inicio){ inicio=Date.now(); try{ localStorage.setItem(CHAVE_LIMPEZA_INICIO,String(inicio)); }catch(e){} }
+const limite=Date.now()-DIAS_GUARDAR_DIGITADOS*86400000;
+const velhos=entries.filter(e=>e.digitado&&e.digitadoEm&&Math.max(e.digitadoEm,inicio)<limite);
+if(!velhos.length)return;
+limpandoDigitados=true;
+try{
+let n=0;
+for(const e of velhos){
+if(await excluirCloud(e.id)){ entries=entries.filter(x=>x.id!==e.id); n++; }
+}
+if(n){ salvarLocal(); renderEntries(); }
+}finally{ limpandoDigitados=false; }
 }
 function formularioTemDados(){
 return medidorValores.some(v=>String(v).trim()) ||
