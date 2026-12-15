@@ -722,9 +722,9 @@ a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#1
 </div>
 </div>
 <script>
-const APP_VERSAO='2.32';
+const APP_VERSAO='2.33';
 const APP_VERSAO_DATA='14/12/2026';
-const PWA_BUILD='v'+APP_VERSAO+'-20261215a';
+const PWA_BUILD='v'+APP_VERSAO+'-20261215b';
 if('serviceWorker' in navigator){
 window.addEventListener('load',()=>{
 navigator.serviceWorker.register('./service-worker.js?v='+PWA_BUILD,{scope:'./'})
@@ -1656,6 +1656,8 @@ montarOpcoesEtapa();
 
 /* ===== LER CALENDÁRIO POR FOTO COM IA DO GOOGLE (2.27) =====
    A chave NÃO fica no código (o repositório é público): fica só neste aparelho, digitada na tela do calendário. */
+const GEMINI_KEY_PADRAO='AQ.Ab8RN6Jo8lnlv0qsuJSLJtC_lcQk6Z91tLBb4SB6jpeaEU6tnA'; // chave do Google já embutida (restrinja ao github.io no Google). Se alguém salvar outra no aparelho, ela vale.
+function chaveGoogle(){ return localStorage.getItem('geminiKeyCalendario')||GEMINI_KEY_PADRAO; }
 const NITIDEZ_MINIMA=45;
 function nitidezImagem(img){
 const W=800, H=Math.max(3,Math.round(img.naturalHeight*W/img.naturalWidth));
@@ -1691,7 +1693,7 @@ if(i>0&&dt<a[i-1])throw new Error(`Mês ${k}: datas fora de ordem na etapa ${i+1
 });
 }
 async function lerCalendarioComGoogle(b64){
-const key=localStorage.getItem('geminiKeyCalendario');
+const key=chaveGoogle();
 if(!key)throw new Error('Cole e salve a chave do Google antes.');
 const prompt='Esta foto mostra uma tabela de calendário de leitura de medidores (pode estar girada ou de lado). A coluna "Lotes" tem 01 a 18 e há uma ou mais colunas de mês (ex.: Dez) com a data de cada lote no formato dd/mm/aa. Responda SOMENTE JSON no formato {"meses":{"AAAA-MM":["AAAA-MM-DD", ... 18 datas, do lote 01 ao 18]}}. Use ano com 4 dígitos (26 = 2026). Se estiver ilegível ou faltarem datas, responda {"erro":"motivo curto"}. Não invente datas.';
 let ultimo='';
@@ -1719,8 +1721,8 @@ const m=document.createElement('div'); m.className='resp-modal open';
 const salvos=Object.keys(CALENDARIO_LEITURA).sort().map(k=>k.slice(5)+'/'+k.slice(0,4)).join(' · ')||'nenhum';
 m.innerHTML=`<div class="resp-card" style="max-height:88vh;overflow:auto"><h2>📅 Calendário de leitura</h2>
 <div class="resp-sub">Meses cadastrados: <b>${escapeHtml(salvos)}</b></div>
-<label style="margin-top:12px">Chave do Google (fica só neste aparelho)</label>
-<input type="password" id="calKey" placeholder="Cole a chave aqui" autocomplete="off" value="${localStorage.getItem('geminiKeyCalendario')?'••••••••':''}">
+<label style="margin-top:12px">Chave do Google ${localStorage.getItem('geminiKeyCalendario')?'(a deste aparelho)':'(já vem no app; só troque se precisar)'}</label>
+<input type="password" id="calKey" placeholder="Cole a chave aqui" autocomplete="off" value="${chaveGoogle()?'••••••••':''}">
 <div style="margin-top:8px"><button type="button" class="foto-btn" id="calSalvaKey" style="height:auto;padding:8px 10px">🔑 Salvar chave</button></div>
 <div style="margin-top:14px"><button type="button" class="foto-btn" id="calFoto" style="height:auto;padding:10px 12px">📷 Ler calendário por foto</button></div>
 <input type="file" id="calArq" accept="image/*" style="display:none">
@@ -1737,7 +1739,7 @@ if(!v||/^•+$/.test(v)){ msg('Cole a chave no campo acima.','var(--red)'); retu
 localStorage.setItem('geminiKeyCalendario',v); m.querySelector('#calKey').value='••••••••'; msg('✅ Chave salva neste aparelho.','var(--green,#1f8a3b)');
 });
 m.querySelector('#calFoto').addEventListener('click',()=>{
-if(!localStorage.getItem('geminiKeyCalendario')){ msg('Salve a chave do Google primeiro.','var(--red)'); return; }
+if(!chaveGoogle()){ msg('Salve a chave do Google primeiro.','var(--red)'); return; }
 m.querySelector('#calArq').click();
 });
 m.querySelector('#calArq').addEventListener('change',async ev=>{
