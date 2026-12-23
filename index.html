@@ -482,6 +482,16 @@ a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#1
 <button class="export-btn" id="adminLogoutBtn">↩️ Sair da administração</button>
 <button class="export-btn" id="adminApagarTudoBtn" style="color:var(--red);border-color:var(--red);flex-basis:100%">🧹 Apagar todos os lançamentos</button>
 </div>
+<div id="devNotasBox" style="display:none;margin-top:16px;padding-top:12px;border-top:1px solid var(--line,#d9e1ea)">
+<div style="font-weight:700;margin-bottom:8px">📝 Pendências do desenvolvedor <span class="small">(só você vê)</span></div>
+<select id="devNotaEtapa" aria-label="Etapa da pendência"></select>
+<input type="text" id="devNotaLivro" placeholder="Livro / bairro (opcional). Ex: Jardim América" autocomplete="off" style="margin-top:8px">
+<textarea id="devNotaTexto" rows="3" placeholder="O que precisa fazer. Ex: tirar o prédio do livro e criar um livro novo" style="margin-top:8px"></textarea>
+<div class="export-actions" style="margin-top:8px"><button type="button" class="export-btn" id="devNotaSalvar">💾 Salvar pendência</button><button type="button" class="export-btn" id="devNotaCancelar" style="display:none">Cancelar edição</button></div>
+<div id="devNotaMsg" class="small" style="margin-top:6px"></div>
+<div class="export-actions" style="margin-top:10px"><button type="button" class="export-btn" id="devNotaFiltro">Mostrando: pendentes</button></div>
+<div id="devNotaLista"></div>
+</div>
 <div id="adminList"></div>
 <div id="adminRecords"></div>
 </div>
@@ -722,9 +732,9 @@ a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#1
 </div>
 </div>
 <script>
-const APP_VERSAO='2.33';
-const APP_VERSAO_DATA='14/12/2026';
-const PWA_BUILD='v'+APP_VERSAO+'-20261215b';
+const APP_VERSAO='2.34';
+const APP_VERSAO_DATA='23/12/2026';
+const PWA_BUILD='v'+APP_VERSAO+'-20261223a';
 if('serviceWorker' in navigator){
 window.addEventListener('load',()=>{
 navigator.serviceWorker.register('./service-worker.js?v='+PWA_BUILD,{scope:'./'})
@@ -1167,7 +1177,7 @@ console.error(err);
 alert('Não foi possível remover: '+(err?.message||err));
 }
 }
-async function renderAdminPanel(){
+async function renderAdminPanelBase(){
 if(!isAdmin || !firebaseDB || !firebaseModules?.fs)return;
 const box=$('adminSummary');
 const list=$('adminRecords');
@@ -2706,6 +2716,103 @@ salvarLocal(); renderEntries();
 try{ await renderAdminPanel(); }catch(err){}
 btn.disabled=false; btn.textContent='🧹 Apagar todos os lançamentos';
 alert(falhou?`${ok} apagados. ${falhou} não foram apagados (sem conexão com o Firebase?). Toque de novo para tentar os que sobraram.`:`${ok} lançamentos apagados.`);
+});
+
+/* ===== PENDÊNCIAS DO DESENVOLVEDOR (2.34) — só aparece no painel do administrador principal ===== */
+const CHAVE_DEV_NOTAS='remanejamento-dev-notas';
+let devNotas=[]; let devNotaEditando=null; let devNotaVerFeitas=false; let devNotasIniciado=false;
+function lerDevNotasLocal(){ try{ return JSON.parse(localStorage.getItem(CHAVE_DEV_NOTAS)||'[]'); }catch(e){ return []; } }
+function gravarDevNotasLocal(){ try{ localStorage.setItem(CHAVE_DEV_NOTAS,JSON.stringify(devNotas)); }catch(e){} }
+function mesclarDevNotas(a,b){
+const m=new Map();
+[...a,...b].forEach(n=>{ const o=m.get(n.id); if(!o||(n.atualizado||0)>(o.atualizado||0))m.set(n.id,n); });
+return [...m.values()];
+}
+async function sincronizarDevNotasNuvem(){
+if(!firebaseDB||!firebaseModules||!firebaseUser||adminEmail!==PRIMARY_ADMIN_EMAIL)return false;
+try{
+const {doc,getDoc,setDoc}=firebaseModules.fs;
+const ref=doc(firebaseDB,'devNotasRemanejamento','principal');
+const snap=await getDoc(ref);
+const nuvem=snap.exists()?(snap.data().notas||[]):[];
+devNotas=mesclarDevNotas(devNotas,nuvem);
+gravarDevNotasLocal();
+await setDoc(ref,{notas:devNotas,atualizadoEm:Date.now()});
+return true;
+}catch(err){ console.warn('Pendências: nuvem indisponível',err); return false; }
+}
+function dataCurta(t){ const d=new Date(t||Date.now()); return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0'); }
+function renderDevNotas(){
+const lista=$('devNotaLista'); if(!lista)return;
+const vis=devNotas.filter(n=>!n.apagado && !!n.feito===devNotaVerFeitas)
+.sort((a,b)=>(Number(a.etapa)||99)-(Number(b.etapa)||99)||(b.atualizado||0)-(a.atualizado||0));
+$('devNotaFiltro').textContent=devNotaVerFeitas?'Mostrando: feitas (toque para ver pendentes)':'Mostrando: pendentes (toque para ver feitas)';
+if(!vis.length){ lista.innerHTML=`<div class="small" style="margin-top:8px">${devNotaVerFeitas?'Nenhuma feita ainda.':'Nenhuma pendência. 🎉'}</div>`; return; }
+lista.innerHTML=vis.map(n=>`<div class="admin-record" style="margin-top:8px">
+<div><b>${n.etapa?'Etapa '+escapeHtml(n.etapa):'Geral'}</b>${n.livro?' · Livro: '+escapeHtml(n.livro):''} <span class="small">· ${dataCurta(n.criado)}</span></div>
+<div style="margin:4px 0;white-space:pre-wrap">${escapeHtml(n.texto)}</div>
+<div class="export-actions"><button type="button" class="export-btn" data-dn="feito" data-id="${n.id}">${n.feito?'↩️ Reabrir':'✅ Feito'}</button><button type="button" class="export-btn" data-dn="edit" data-id="${n.id}">✏️ Editar</button><button type="button" class="export-btn" data-dn="del" data-id="${n.id}" style="color:var(--red)">🗑️ Apagar</button></div>
+</div>`).join('');
+}
+async function salvarDevNotasEMostrar(msg){
+gravarDevNotasLocal(); renderDevNotas();
+const el=$('devNotaMsg'); el.textContent=msg+' Salvando na nuvem...';
+const ok=await sincronizarDevNotasNuvem();
+renderDevNotas();
+el.textContent=msg+(ok?' ☁️ Também salvo na nuvem (aparece nos seus outros aparelhos).':' 📱 Salvo só neste aparelho (a nuvem não aceitou agora).');
+}
+function limparFormDevNota(){
+devNotaEditando=null; $('devNotaTexto').value=''; $('devNotaLivro').value='';
+$('devNotaSalvar').textContent='💾 Salvar pendência'; $('devNotaCancelar').style.display='none';
+}
+async function iniciarDevNotas(){
+const box=$('devNotasBox'); if(!box)return;
+if(adminEmail!==PRIMARY_ADMIN_EMAIL){ box.style.display='none'; return; }
+box.style.display='block';
+const sel=$('devNotaEtapa');
+if(!sel.options.length){
+sel.innerHTML='<option value="">Geral (sem etapa)</option>'+Array.from({length:18},(_,i)=>i+1).map(n=>`<option value="${n}">Etapa ${n}</option>`).join('');
+}
+if(!devNotasIniciado){ devNotas=lerDevNotasLocal(); devNotasIniciado=true; }
+renderDevNotas();
+if(await sincronizarDevNotasNuvem())renderDevNotas();
+}
+async function renderAdminPanel(){
+await renderAdminPanelBase();
+await iniciarDevNotas();
+}
+$('devNotaSalvar').addEventListener('click',async ()=>{
+const texto=$('devNotaTexto').value.trim();
+const etapa=$('devNotaEtapa').value;
+const livro=$('devNotaLivro').value.trim();
+if(!texto){ $('devNotaMsg').textContent='Escreva a observação antes de salvar.'; return; }
+const agora=Date.now();
+if(devNotaEditando){
+const n=devNotas.find(x=>x.id===devNotaEditando);
+if(n){ n.etapa=etapa; n.livro=livro; n.texto=texto; n.atualizado=agora; }
+}else{
+devNotas.push({id:'dn'+agora.toString(36)+Math.random().toString(36).slice(2,6),etapa,livro,texto,feito:false,criado:agora,atualizado:agora});
+}
+const edit=!!devNotaEditando;
+limparFormDevNota();
+await salvarDevNotasEMostrar(edit?'✅ Pendência atualizada.':'✅ Pendência salva.');
+});
+$('devNotaCancelar').addEventListener('click',()=>{ limparFormDevNota(); $('devNotaMsg').textContent=''; });
+$('devNotaFiltro').addEventListener('click',()=>{ devNotaVerFeitas=!devNotaVerFeitas; renderDevNotas(); });
+$('devNotaLista').addEventListener('click',async ev=>{
+const b=ev.target.closest('[data-dn]'); if(!b)return;
+const n=devNotas.find(x=>x.id===b.dataset.id); if(!n)return;
+const acao=b.dataset.dn;
+if(acao==='feito'){ n.feito=!n.feito; n.atualizado=Date.now(); await salvarDevNotasEMostrar(n.feito?'✅ Marcada como feita.':'↩️ Reaberta.'); }
+else if(acao==='edit'){
+devNotaEditando=n.id; $('devNotaEtapa').value=n.etapa||''; $('devNotaLivro').value=n.livro||''; $('devNotaTexto').value=n.texto||'';
+$('devNotaSalvar').textContent='💾 Atualizar pendência'; $('devNotaCancelar').style.display='inline-block';
+$('devNotaTexto').scrollIntoView({behavior:'smooth',block:'center'});
+}
+else if(acao==='del'){
+if(!confirm('Apagar essa pendência?'))return;
+n.apagado=true; n.atualizado=Date.now(); await salvarDevNotasEMostrar('🗑️ Pendência apagada.');
+}
 });
 function formularioTemDados(){
 return medidorValores.some(v=>String(v).trim()) ||
