@@ -438,6 +438,10 @@ textarea{min-height:56px;padding:9px 14px}
 .export-actions.admin-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .export-actions.admin-actions .export-btn{width:100%;min-width:0;height:auto;min-height:42px;padding:8px 10px;white-space:normal;line-height:1.25;text-align:center;margin-bottom:0}
 .export-actions.admin-actions #adminApagarTudoBtn{grid-column:1 / -1}
+/* Pendências do desenvolvedor (2.35) */
+.dev-note-inline .export-actions{display:flex;flex-wrap:wrap;gap:6px}
+.dev-note-inline .export-btn{flex:1 1 30%;min-width:0;height:auto;padding:6px 8px;white-space:normal}
+@media print{[data-dev-inline],#devNotasCard{display:none!important}}
 a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#183247;font-size:12px;line-height:1.35;text-decoration:none;display:inline-block}
 /* Aviso de medidor repetido (2.24) */
 .medidor-aviso{margin:-2px 0 6px 20px;padding:4px 10px;border-radius:12px;background:#fdecea;color:#b3261e;font-family:-apple-system,system-ui,sans-serif;font-size:12px;font-weight:600;line-height:1.35}
@@ -482,8 +486,12 @@ a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#1
 <button class="export-btn" id="adminLogoutBtn">↩️ Sair da administração</button>
 <button class="export-btn" id="adminApagarTudoBtn" style="color:var(--red);border-color:var(--red);flex-basis:100%">🧹 Apagar todos os lançamentos</button>
 </div>
-<div id="devNotasBox" style="display:none;margin-top:16px;padding-top:12px;border-top:1px solid var(--line,#d9e1ea)">
-<div style="font-weight:700;margin-bottom:8px">📝 Pendências do desenvolvedor <span class="small">(só você vê)</span></div>
+<div id="adminList"></div>
+<div id="adminRecords"></div>
+</div>
+<details class="card" id="devNotasCard" style="display:none">
+<summary style="font-weight:700;cursor:pointer">📝 Pendências do desenvolvedor <span id="devNotasContagem" class="small"></span> <span class="small">(só você vê)</span></summary>
+<div id="devNotasBox" style="margin-top:10px">
 <select id="devNotaEtapa" aria-label="Etapa da pendência"></select>
 <input type="text" id="devNotaLivro" placeholder="Livro / bairro (opcional). Ex: Jardim América" autocomplete="off" style="margin-top:8px">
 <textarea id="devNotaTexto" rows="3" placeholder="O que precisa fazer. Ex: tirar o prédio do livro e criar um livro novo" style="margin-top:8px"></textarea>
@@ -492,9 +500,7 @@ a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#1
 <div class="export-actions" style="margin-top:10px"><button type="button" class="export-btn" id="devNotaFiltro">Mostrando: pendentes</button></div>
 <div id="devNotaLista"></div>
 </div>
-<div id="adminList"></div>
-<div id="adminRecords"></div>
-</div>
+</details>
 <div class="card" id="formCard">
 <div class="edit-banner" id="editBanner">✏️ Editando lançamento</div>
 <details class="dicas">
@@ -732,9 +738,9 @@ a.info-chip-link{padding:3px 9px;border-radius:999px;background:#eef4fb;color:#1
 </div>
 </div>
 <script>
-const APP_VERSAO='2.34';
+const APP_VERSAO='2.35';
 const APP_VERSAO_DATA='23/12/2026';
-const PWA_BUILD='v'+APP_VERSAO+'-20261223a';
+const PWA_BUILD='v'+APP_VERSAO+'-20261223b';
 if('serviceWorker' in navigator){
 window.addEventListener('load',()=>{
 navigator.serviceWorker.register('./service-worker.js?v='+PWA_BUILD,{scope:'./'})
@@ -765,6 +771,8 @@ const ADMIN_COLLECTION = 'admins_remanejamento';
 const USERS_COLLECTION = 'usuarios';
 const PRIMARY_ADMIN_EMAIL = 'luissiqueir@hotmail.com';
 let isAdmin = false;
+const CHAVE_DEV_NOTAS='remanejamento-dev-notas';
+let devNotas=[]; let devNotaEditando=null; let devNotaVerFeitas=false; let devNotasIniciado=false; let devNotasTravado=false; let devNotasUltimaSync=0; let devNotasAbriuUmaVez=false;
 let adminEmail = '';
 let firebaseDB = null;
 let firebaseUser = null;
@@ -1029,6 +1037,7 @@ $('adminLock').classList.remove('open');
 await abrirPainelAdmin();
 }
 async function abrirPainelAdmin(){
+devNotasTravado=false;
 isAdmin=true; atualizarAdminUI();
 atualizarRespostasUI();
 $('adminPanel').style.display='block';
@@ -1116,6 +1125,7 @@ await registrarUsuario();
 atualizarAdminUI();
 }
 async function sairAdministrador(){
+devNotasTravado=true;
 lockAdminArea();
 setCloudStatus(
 firebaseUser?.email
@@ -1131,6 +1141,7 @@ btn.textContent=isAdmin?'⚙️':'🔐';
 btn.title=isAdmin?'Administração (liberada)':'Administração';
 btn.style.display='inline-flex';
 }
+if(typeof iniciarDevNotas==='function'){ iniciarDevNotas().catch(()=>{}); }
 }
 async function adicionarAdministrador(){
 if(!isAdmin || adminEmail !== PRIMARY_ADMIN_EMAIL){
@@ -2647,6 +2658,7 @@ const CHAVE_DIG_VISTOS='remanejamento-digitados-vistos';
 const CHAVE_LIMPEZA_INICIO='remanejamento-limpeza-inicio';
 function renderEntries(){
 renderEntriesBase();
+injetarDevNotasNaLista();
 verificarAvisoDigitado();
 limparDigitadosAntigos();
 }
@@ -2718,9 +2730,8 @@ btn.disabled=false; btn.textContent='🧹 Apagar todos os lançamentos';
 alert(falhou?`${ok} apagados. ${falhou} não foram apagados (sem conexão com o Firebase?). Toque de novo para tentar os que sobraram.`:`${ok} lançamentos apagados.`);
 });
 
-/* ===== PENDÊNCIAS DO DESENVOLVEDOR (2.34) — só aparece no painel do administrador principal ===== */
-const CHAVE_DEV_NOTAS='remanejamento-dev-notas';
-let devNotas=[]; let devNotaEditando=null; let devNotaVerFeitas=false; let devNotasIniciado=false;
+/* ===== PENDÊNCIAS DO DESENVOLVEDOR (2.35) — aparecem no topo e dentro das etapas, só para o administrador principal ===== */
+function devNotasVisivel(){ return adminEmail===PRIMARY_ADMIN_EMAIL && !devNotasTravado; }
 function lerDevNotasLocal(){ try{ return JSON.parse(localStorage.getItem(CHAVE_DEV_NOTAS)||'[]'); }catch(e){ return []; } }
 function gravarDevNotasLocal(){ try{ localStorage.setItem(CHAVE_DEV_NOTAS,JSON.stringify(devNotas)); }catch(e){} }
 function mesclarDevNotas(a,b){
@@ -2729,7 +2740,7 @@ const m=new Map();
 return [...m.values()];
 }
 async function sincronizarDevNotasNuvem(){
-if(!firebaseDB||!firebaseModules||!firebaseUser||adminEmail!==PRIMARY_ADMIN_EMAIL)return false;
+if(!firebaseDB||!firebaseModules||!firebaseUser||!devNotasVisivel())return false;
 try{
 const {doc,getDoc,setDoc}=firebaseModules.fs;
 const ref=doc(firebaseDB,'devNotasRemanejamento','principal');
@@ -2738,21 +2749,60 @@ const nuvem=snap.exists()?(snap.data().notas||[]):[];
 devNotas=mesclarDevNotas(devNotas,nuvem);
 gravarDevNotasLocal();
 await setDoc(ref,{notas:devNotas,atualizadoEm:Date.now()});
+devNotasUltimaSync=Date.now();
 return true;
 }catch(err){ console.warn('Pendências: nuvem indisponível',err); return false; }
 }
 function dataCurta(t){ const d=new Date(t||Date.now()); return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0'); }
+function botoesDevNota(n){
+return `<div class="export-actions"><button type="button" class="export-btn" data-dn="feito" data-id="${n.id}">${n.feito?'↩️ Reabrir':'✅ Feito'}</button><button type="button" class="export-btn" data-dn="edit" data-id="${n.id}">✏️ Editar</button><button type="button" class="export-btn" data-dn="del" data-id="${n.id}" style="color:var(--red)">🗑️ Apagar</button></div>`;
+}
 function renderDevNotas(){
-const lista=$('devNotaLista'); if(!lista)return;
+const card=$('devNotasCard'); if(!card)return;
+const pend=devNotas.filter(n=>!n.apagado&&!n.feito).length;
+$('devNotasContagem').textContent=pend?`· ${pend} pendente${pend>1?'s':''}`:'· nenhuma pendente';
+if(pend&&!devNotasAbriuUmaVez){ card.open=true; devNotasAbriuUmaVez=true; }
+const lista=$('devNotaLista');
 const vis=devNotas.filter(n=>!n.apagado && !!n.feito===devNotaVerFeitas)
 .sort((a,b)=>(Number(a.etapa)||99)-(Number(b.etapa)||99)||(b.atualizado||0)-(a.atualizado||0));
 $('devNotaFiltro').textContent=devNotaVerFeitas?'Mostrando: feitas (toque para ver pendentes)':'Mostrando: pendentes (toque para ver feitas)';
-if(!vis.length){ lista.innerHTML=`<div class="small" style="margin-top:8px">${devNotaVerFeitas?'Nenhuma feita ainda.':'Nenhuma pendência. 🎉'}</div>`; return; }
-lista.innerHTML=vis.map(n=>`<div class="admin-record" style="margin-top:8px">
+lista.innerHTML=vis.length?vis.map(n=>`<div class="admin-record" style="margin-top:8px">
 <div><b>${n.etapa?'Etapa '+escapeHtml(n.etapa):'Geral'}</b>${n.livro?' · Livro: '+escapeHtml(n.livro):''} <span class="small">· ${dataCurta(n.criado)}</span></div>
 <div style="margin:4px 0;white-space:pre-wrap">${escapeHtml(n.texto)}</div>
-<div class="export-actions"><button type="button" class="export-btn" data-dn="feito" data-id="${n.id}">${n.feito?'↩️ Reabrir':'✅ Feito'}</button><button type="button" class="export-btn" data-dn="edit" data-id="${n.id}">✏️ Editar</button><button type="button" class="export-btn" data-dn="del" data-id="${n.id}" style="color:var(--red)">🗑️ Apagar</button></div>
-</div>`).join('');
+${botoesDevNota(n)}
+</div>`).join(''):`<div class="small" style="margin-top:8px">${devNotaVerFeitas?'Nenhuma feita ainda.':'Nenhuma pendência. 🎉'}</div>`;
+injetarDevNotasNaLista();
+}
+function injetarDevNotasNaLista(){
+const lista=$('entriesList'); if(!lista)return;
+lista.querySelectorAll('[data-dev-inline]').forEach(x=>x.remove());
+if(!devNotasVisivel()||imprimindo||abaDigitado==='digitados'||filtroAtual.trim())return;
+const grupos=new Map();
+devNotas.filter(n=>!n.apagado&&!n.feito).forEach(n=>{
+const k=String(n.etapa||'').trim()||'__geral__';
+if(filtroEtapa&&k!==String(filtroEtapa))return;
+if(!grupos.has(k))grupos.set(k,[]);
+grupos.get(k).push(n);
+});
+const cartao=n=>`<div class="dev-note-inline" data-dev-inline="1" style="border-left:4px solid #e0a800;background:rgba(255,193,7,.16);margin:8px 0;padding:10px 12px;border-radius:12px"><div><b>📝 Pendência</b>${n.livro?' · Livro: '+escapeHtml(n.livro):''} <span class="small">· só você vê</span></div><div style="margin:4px 0;white-space:pre-wrap">${escapeHtml(n.texto)}</div>${botoesDevNota(n)}</div>`;
+const existentes=()=>[...lista.querySelectorAll(':scope > .stage-group:not([data-dev-inline])')];
+[...grupos.entries()].sort((a,b)=>(a[0]==='__geral__'?999:Number(a[0]))-(b[0]==='__geral__'?999:Number(b[0]))).forEach(([k,arr])=>{
+const html=arr.map(cartao).join('');
+const sec=k==='__geral__'?null:existentes().find(s=>s.dataset.stageKey===k);
+if(sec){
+const nome=sec.querySelector('.stage-nome');
+if(nome)nome.insertAdjacentHTML('beforeend',` <span data-dev-inline="1">📝${arr.length}</span>`);
+const corpo=sec.querySelector('.stage-body'); if(corpo)corpo.insertAdjacentHTML('afterbegin',html);
+return;
+}
+const dl=k==='__geral__'?'':dataLeituraEtapa(k);
+const titulo=k==='__geral__'?'📝 Pendências gerais':`Etapa ${escapeHtml(k)}${dl?' · '+dl:''}`;
+const novaSec=document.createElement('section');
+novaSec.className='stage-group aberta'; novaSec.setAttribute('data-dev-inline','1');
+novaSec.innerHTML=`<div class="stage-title" style="cursor:default"><span class="stage-nome">${titulo}</span><span>📝 ${arr.length} pendência${arr.length>1?'s':''}</span></div><div class="stage-body" style="display:block">${html}</div>`;
+const antes=k==='__geral__'?null:existentes().find(s=>{ const x=Number(s.dataset.stageKey); return isNaN(x)||x>Number(k); });
+lista.insertBefore(novaSec,antes||null);
+});
 }
 async function salvarDevNotasEMostrar(msg){
 gravarDevNotasLocal(); renderDevNotas();
@@ -2766,20 +2816,35 @@ devNotaEditando=null; $('devNotaTexto').value=''; $('devNotaLivro').value='';
 $('devNotaSalvar').textContent='💾 Salvar pendência'; $('devNotaCancelar').style.display='none';
 }
 async function iniciarDevNotas(){
-const box=$('devNotasBox'); if(!box)return;
-if(adminEmail!==PRIMARY_ADMIN_EMAIL){ box.style.display='none'; return; }
-box.style.display='block';
+const card=$('devNotasCard'); if(!card)return;
+if(!devNotasVisivel()){ card.style.display='none'; injetarDevNotasNaLista(); return; }
+card.style.display='block';
 const sel=$('devNotaEtapa');
 if(!sel.options.length){
 sel.innerHTML='<option value="">Geral (sem etapa)</option>'+Array.from({length:18},(_,i)=>i+1).map(n=>`<option value="${n}">Etapa ${n}</option>`).join('');
 }
 if(!devNotasIniciado){ devNotas=lerDevNotasLocal(); devNotasIniciado=true; }
 renderDevNotas();
-if(await sincronizarDevNotasNuvem())renderDevNotas();
+if(Date.now()-devNotasUltimaSync>30000 && await sincronizarDevNotasNuvem())renderDevNotas();
 }
 async function renderAdminPanel(){
 await renderAdminPanelBase();
 await iniciarDevNotas();
+}
+async function acaoDevNota(b){
+const n=devNotas.find(x=>x.id===b.dataset.id); if(!n)return;
+const acao=b.dataset.dn;
+if(acao==='feito'){ n.feito=!n.feito; n.atualizado=Date.now(); await salvarDevNotasEMostrar(n.feito?'✅ Marcada como feita.':'↩️ Reaberta.'); }
+else if(acao==='edit'){
+$('devNotasCard').open=true;
+devNotaEditando=n.id; $('devNotaEtapa').value=n.etapa||''; $('devNotaLivro').value=n.livro||''; $('devNotaTexto').value=n.texto||'';
+$('devNotaSalvar').textContent='💾 Atualizar pendência'; $('devNotaCancelar').style.display='inline-block';
+$('devNotaTexto').scrollIntoView({behavior:'smooth',block:'center'});
+}
+else if(acao==='del'){
+if(!confirm('Apagar essa pendência?'))return;
+n.apagado=true; n.atualizado=Date.now(); await salvarDevNotasEMostrar('🗑️ Pendência apagada.');
+}
 }
 $('devNotaSalvar').addEventListener('click',async ()=>{
 const texto=$('devNotaTexto').value.trim();
@@ -2799,21 +2864,8 @@ await salvarDevNotasEMostrar(edit?'✅ Pendência atualizada.':'✅ Pendência s
 });
 $('devNotaCancelar').addEventListener('click',()=>{ limparFormDevNota(); $('devNotaMsg').textContent=''; });
 $('devNotaFiltro').addEventListener('click',()=>{ devNotaVerFeitas=!devNotaVerFeitas; renderDevNotas(); });
-$('devNotaLista').addEventListener('click',async ev=>{
-const b=ev.target.closest('[data-dn]'); if(!b)return;
-const n=devNotas.find(x=>x.id===b.dataset.id); if(!n)return;
-const acao=b.dataset.dn;
-if(acao==='feito'){ n.feito=!n.feito; n.atualizado=Date.now(); await salvarDevNotasEMostrar(n.feito?'✅ Marcada como feita.':'↩️ Reaberta.'); }
-else if(acao==='edit'){
-devNotaEditando=n.id; $('devNotaEtapa').value=n.etapa||''; $('devNotaLivro').value=n.livro||''; $('devNotaTexto').value=n.texto||'';
-$('devNotaSalvar').textContent='💾 Atualizar pendência'; $('devNotaCancelar').style.display='inline-block';
-$('devNotaTexto').scrollIntoView({behavior:'smooth',block:'center'});
-}
-else if(acao==='del'){
-if(!confirm('Apagar essa pendência?'))return;
-n.apagado=true; n.atualizado=Date.now(); await salvarDevNotasEMostrar('🗑️ Pendência apagada.');
-}
-});
+$('devNotaLista').addEventListener('click',ev=>{ const b=ev.target.closest('[data-dn]'); if(b)acaoDevNota(b); });
+$('entriesList').addEventListener('click',ev=>{ const b=ev.target.closest('[data-dn]'); if(b)acaoDevNota(b); });
 function formularioTemDados(){
 return medidorValores.some(v=>String(v).trim()) ||
 ['vizinha','livro','seqInicio','seqFim','rua','obs'].some(id=>$(id).value.trim()) ||
